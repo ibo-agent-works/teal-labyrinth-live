@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teal Labyrinth — Timed Maze</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: #d7fff6;
+    font-family: "Segoe UI", system-ui, Arial, sans-serif;
+    background: radial-gradient(1100px 700px at 50% -10%, #0b3d3a 0%, #04211f 55%, #021413 100%);
+    display: flex; flex-direction: column; align-items: center; padding: 18px 12px 26px;
+  }
+  header { text-align: center; margin-bottom: 10px; }
+  h1 {
+    margin: 0; font-size: 40px; letter-spacing: 3px; font-weight: 800;
+    color: #5ff2d6; text-shadow: 0 0 18px rgba(45, 230, 200, .75), 0 0 46px rgba(45, 230, 200, .35);
+  }
+  .tagline { margin: 4px 0 0; color: #9fd8cd; font-size: 14px; }
+  #hud {
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;
+    margin: 10px 0; max-width: 920px;
+  }
+  .stat {
+    background: rgba(6, 48, 45, .82); border: 1px solid rgba(95, 242, 214, .45);
+    border-radius: 10px; padding: 6px 14px; font-size: 14px; min-width: 104px; text-align: center;
+    box-shadow: 0 0 12px rgba(45, 230, 200, .18) inset;
+  }
+  .stat b { display: block; font-size: 19px; color: #7df7df; font-variant-numeric: tabular-nums; }
+  #stage { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; justify-content: center; }
+  #boardWrap { position: relative; }
+  #board {
+    background: #03201d; border: 2px solid rgba(95, 242, 214, .65); border-radius: 14px;
+    box-shadow: 0 0 34px rgba(45, 230, 200, .35); max-width: 92vw; height: auto; touch-action: none;
+  }
+  #side { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  #minimap {
+    background: #021917; border: 1px solid rgba(95, 242, 214, .5); border-radius: 10px;
+    box-shadow: 0 0 16px rgba(45, 230, 200, .22);
+  }
+  .sideLabel { font-size: 12px; letter-spacing: 2px; color: #9fd8cd; text-transform: uppercase; }
+  #compass { font-size: 15px; color: #ffe9a8; text-align: center; min-height: 22px; }
+  #compassArrow { font-size: 26px; display: inline-block; color: #ffd75e; text-shadow: 0 0 12px rgba(255, 200, 60, .8); }
+  #controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 14px 0 4px; }
+  button {
+    cursor: pointer; border: 1px solid rgba(95, 242, 214, .6); color: #d7fff6;
+    background: linear-gradient(180deg, #0a4a45, #06332f); border-radius: 10px;
+    padding: 9px 16px; font-size: 14px; font-weight: 600;
+  }
+  button:hover { background: linear-gradient(180deg, #0e5f58, #08403b); box-shadow: 0 0 14px rgba(45, 230, 200, .45); }
+  button:active { transform: translateY(1px); }
+  #overlay {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(2, 20, 18, .78); border-radius: 14px; text-align: center; padding: 20px; z-index: 3;
+  }
+  #overlay.show { display: flex; }
+  #overlayCard h2 { margin: 0 0 8px; color: #7df7df; font-size: 30px; text-shadow: 0 0 16px rgba(45,230,200,.7); }
+  #overlayCard p { margin: 4px 0 14px; color: #c9f5ec; line-height: 1.5; }
+  #dpad { display: grid; grid-template-columns: repeat(3, 54px); gap: 6px; margin-top: 12px; }
+  #dpad button { height: 50px; font-size: 20px; padding: 0; }
+  #dpad .blank { visibility: hidden; }
+  #toast { min-height: 22px; margin-top: 8px; color: #ffe9a8; font-size: 14px; text-align: center; }
+  footer { margin-top: 14px; color: #8fc7ba; font-size: 13px; text-align: center; max-width: 860px; line-height: 1.6; }
+  kbd { background: #06332f; border: 1px solid rgba(95,242,214,.5); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TEAL LABYRINTH</h1>
+  <p class="tagline">Escape the glowing maze. Grab the gems, dodge the sentinels, beat the clock.</p>
+</header>
+
+<div id="hud">
+  <div class="stat">Level<b id="statLevel">1</b></div>
+  <div class="stat">Time<b id="statTime">0:00.0</b></div>
+  <div class="stat">Steps<b id="statSteps">0</b></div>
+  <div class="stat">Score<b id="statScore">0</b></div>
+  <div class="stat">Gems<b id="statGems">0 / 0</b></div>
+  <div class="stat">Explored<b id="statExplored">0%</b></div>
+  <div class="stat">Clean streak<b id="statStreak">0</b></div>
+</div>
+
+<div id="stage">
+  <div id="boardWrap">
+    <canvas id="board" width="640" height="640"></canvas>
+    <div id="overlay">
+      <div id="overlayCard">
+        <h2 id="overlayTitle">Paused</h2>
+        <p id="overlayText"></p>
+        <button id="overlayBtn" type="button">Resume</button>
+      </div>
+    </div>
+  </div>
+  <div id="side">
+    <div class="sideLabel">Explored map</div>
+    <canvas id="minimap" width="190" height="190"></canvas>
+    <div class="sideLabel">Portal compass</div>
+    <div id="compass"><span id="compassArrow">➤</span> <span id="compassText">—</span></div>
+    <div id="dpad" aria-label="Touch controls">
+      <span class="blank"></span><button id="padUp" type="button">▲</button><span class="blank"></span>
+      <button id="padLeft" type="button">◀</button><button id="padDown" type="button">▼</button><button id="padRight" type="button">▶</button>
+    </div>
+  </div>
+</div>
+
+<div id="controls">
+  <button id="btnNew" type="button">⟳ New maze</button>
+  <button id="btnDaily" type="button">📅 Daily maze</button>
+  <button id="btnHint" type="button">💡 Hint (−75)</button>
+  <button id="btnPause" type="button">⏸ Pause</button>
+  <button id="btnRestart" type="button">↺ Restart level</button>
+  <button id="btnSound" type="button">🔊 Sound on</button>
+</div>
+<div id="toast"></div>
+
+<footer>
+  Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys, click a corridor to walk there,
+  or swipe / use the D-pad on touch screens. <kbd>P</kbd> pauses, <kbd>H</kbd> buys a hint, <kbd>R</kbd> restarts.
+  The mini-map only fills in where you have explored. Sentinels send you back to the start and cost 150 points —
+  finish levels untouched to build a clean streak bonus.
+</footer>
+
+<script>
+"use strict";
+const board = document.getElementById("board");
+const ctx = board.getContext("2d");
+const mini = document.getElementById("minimap");
+const mctx = mini.getContext("2d");
+const el = {};
+["statLevel","statTime","statSteps","statScore","statGems","statExplored","statStreak",
+ "compassArrow","compassText","toast","overlay","overlayTitle","overlayText","overlayBtn",
+ "btnNew","btnDaily","btnHint","btnPause","btnRestart","btnSound",
+ "padUp","padDown","padLeft","padRight"].forEach(id => { el[id] = document.getElementById(id); });
+
+const DIRS = [
+  { name: "n", dx: 0, dy: -1, opp: "s" },
+  { name: "e", dx: 1, dy: 0, opp: "w" },
+  { name: "s", dx: 0, dy: 1, opp: "n" },
+  { name: "w", dx: -1, dy: 0, opp: "e" }
+];
+const GEM_POINTS = 100, HINT_COST = 75, HIT_PENALTY = 150;
+
+let level = 1, score = 0, streak = 0, muted = false;
+let cols = 0, rows = 0, cells = [], player = { x: 0, y: 0 }, exitCell = { x: 0, y: 0 };
+let gems = new Set(), gemsTotal = 0, gemsTaken = 0, sentinels = [], explored = new Set();
+let steps = 0, hits = 0, paused = false, finished = false, startedAt = 0, pausedMs = 0, pauseBegan = 0;
+let hintPath = [], hintUntil = 0, walkQueue = [], walkTimer = null, particles = [], seedLabel = "";
+let audioCtx = null;
+
+function hashSeed(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const key = (x, y) => x + "," + y;
+const cellAt = (x, y) => cells[y * cols + x];
+const inBounds = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows;
+
+function beep(freq, dur, type) {
+  if (muted) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = type || "sine"; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+  } catch (err) { /* audio is optional */ }
+}
+function toast(msg) { el.toast.textContent = msg; }
+
+function generateMaze(seedText) {
+  const rand = mulberry32(hashSeed(seedText));
+  cols = Math.min(11 + (level - 1) * 2, 29);
+  rows = cols;
+  cells = [];
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++)
+      cells.push({ x, y, walls: { n: true, e: true, s: true, w: true }, seen: false });
+  const stack = [cellAt(0, 0)];
+  cellAt(0, 0).seen = true;
+  while (stack.length) {
+    const cur = stack[stack.length - 1];
+    const options = DIRS.filter(d => inBounds(cur.x + d.dx, cur.y + d.dy) && !cellAt(cur.x + d.dx, cur.y + d.dy).seen);
+    if (!options.length) { stack.pop(); continue; }
+    const d = options[Math.floor(rand() * options.length)];
+    const nxt = cellAt(cur.x + d.dx, cur.y + d.dy);
+    cur.walls[d.name] = false; nxt.walls[d.opp] = false; nxt.seen = true;
+    stack.push(nxt);
+  }
+  // Knock out extra walls so the maze has loops and route choices.
+  const extra = Math.floor(cols * rows * 0.12);
+  for (let i = 0; i < extra; i++) {
+    const c = cells[Math.floor(rand() * cells.length)];
+    const d = DIRS[Math.floor(rand() * DIRS.length)];
+    if (inBounds(c.x + d.dx, c.y + d.dy)) {
+      c.walls[d.name] = false;
+      cellAt(c.x + d.dx, c.y + d.dy).walls[d.opp] = false;
+    }
+  }
+  player = { x: 0, y: 0 };
+  exitCell = { x: cols - 1, y: rows - 1 };
+  gems = new Set(); gemsTaken = 0;
+  gemsTotal = 4 + level;
+  let guard = 0;
+  while (gems.size < gemsTotal && guard++ < 4000) {
+    const gx = Math.floor(rand() * cols), gy = Math.floor(rand() * rows);
+    if ((gx === 0 && gy === 0) || (gx === exitCell.x && gy === exitCell.y)) continue;
+    if (gx + gy < 4) continue;
+    gems.add(key(gx, gy));
+  }
+  gemsTotal = gems.size;
+  sentinels = [];
+  const sentinelCount = Math.min(1 + Math.floor(level / 2), 6);
+  guard = 0;
+  while (sentinels.length < sentinelCount && guard++ < 4000) {
+    const sx = Math.floor(rand() * cols), sy = Math.floor(rand() * rows);
+    if (sx + sy < Math.floor(cols * 0.7)) continue;
+    if (sx === exitCell.x && sy === exitCell.y) continue;
+    sentinels.push({ x: sx, y: sy });
+  }
+  explored = new Set();
+  steps = 0; hits = 0; finished = false; paused = false;
+  hintPath = []; walkQueue = []; particles = [];
+  startedAt = performance.now(); pausedMs = 0;
+  reveal(player.x, player.y);
+  hideOverlay();
+  updateHud(); draw();
+}
+
+function reveal(x, y) {
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++)
+      if (inBounds(x + dx, y + dy) && Math.abs(dx) + Math.abs(dy) <= 2) explored.add(key(x + dx, y + dy));
+}
+
+function openNeighbours(x, y) {
+  const c = cellAt(x, y), out = [];
+  for (const d of DIRS) {
+    if (!c.walls[d.name] && inBounds(x + d.dx, y + d.dy)) out.push({ x: x + d.dx, y: y + d.dy, dir: d });
+  }
+  return out;
+}
+function findPath(from, to) {
+  const prev = new Map([[key(from.x, from.y), null]]);
+  const queue = [{ x: from.x, y: from.y }];
+  while (queue.length) {
+    const cur = queue.shift();
+    if (cur.x === to.x && cur.y === to.y) break;
+    for (const n of openNeighbours(cur.x, cur.y)) {
+      if (!prev.has(key(n.x, n.y))) { prev.set(key(n.x, n.y), cur); queue.push({ x: n.x, y: n.y }); }
+    }
+  }
+  if (!prev.has(key(to.x, to.y))) return [];
+  const path = [];
+  let cur = { x: to.x, y: to.y };
+  while (cur) { path.unshift(cur); cur = prev.get(key(cur.x, cur.y)); }
+  return path;
+}
+
+function elapsedMs() {
+  if (finished) return pausedMs;
+  return performance.now() - startedAt - pausedMs - (paused ? performance.now() - pauseBegan : 0);
+}
+function fmtTime(ms) {
+  const s = Math.max(0, ms / 1000);
+  return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + "." + Math.floor((s % 1) * 10);
+}
+function updateHud() {
+  el.statLevel.textContent = level;
+  el.statSteps.textContent = steps;
+  el.statScore.textContent = score;
+  el.statGems.textContent = gemsTaken + " / " + gemsTotal;
+  el.statExplored.textContent = Math.round(100 * explored.size / (cols * rows)) + "%";
+  el.statStreak.textContent = streak;
+  const dx = exitCell.x - player.x, dy = exitCell.y - player.y;
+  const dist = Math.abs(dx) + Math.abs(dy);
+  const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+  el.compassArrow.style.transform = "rotate(" + angle + "deg)";
+  el.compassText.textContent = dist === 0 ? "portal here!" : dist + " cells away" + (seedLabel ? " · " + seedLabel : "");
+}
+
+function tryMove(dx, dy) {
+  if (paused || finished) return false;
+  const d = DIRS.find(v => v.dx === dx && v.dy === dy);
+  if (!d || cellAt(player.x, player.y).walls[d.name]) { beep(140, 0.07, "square"); return false; }
+  player.x += dx; player.y += dy; steps++;
+  reveal(player.x, player.y);
+  const k = key(player.x, player.y);
+  if (gems.has(k)) {
+    gems.delete(k); gemsTaken++; score += GEM_POINTS;
+    toast("💎 Gem collected! +" + GEM_POINTS); beep(880, 0.12); setTimeout(() => beep(1320, 0.14), 70);
+  } else beep(330, 0.04);
+  if (checkSentinelTouch()) { updateHud(); draw(); return true; }
+  if (player.x === exitCell.x && player.y === exitCell.y) winLevel();
+  updateHud(); draw();
+  return true;
+}
+function checkSentinelTouch() {
+  if (!sentinels.some(s => s.x === player.x && s.y === player.y)) return false;
+  hits++; score = Math.max(0, score - HIT_PENALTY); streak = 0;
+  toast("👁 A sentinel caught you! −" + HIT_PENALTY + " and back to the start.");
+  beep(110, 0.3, "sawtooth");
+  player = { x: 0, y: 0 }; walkQueue = []; reveal(0, 0);
+  return true;
+}
+function moveSentinels() {
+  if (paused || finished) return;
+  for (const s of sentinels) {
+    const options = openNeighbours(s.x, s.y);
+    if (!options.length) continue;
+    // Slight bias toward the player keeps them threatening, not random noise.
+    options.sort((a, b) =>
+      (Math.abs(a.x - player.x) + Math.abs(a.y - player.y)) -
+      (Math.abs(b.x - player.x) + Math.abs(b.y - player.y)));
+    const pick = Math.random() < 0.45 ? options[0] : options[Math.floor(Math.random() * options.length)];
+    s.x = pick.x; s.y = pick.y;
+  }
+  if (checkSentinelTouch()) updateHud();
+  draw();
+}
+function winLevel() {
+  finished = true;
+  const seconds = elapsedMs() / 1000;
+  const par = cols * rows * 1.1;
+  const timeBonus = Math.max(0, Math.round((par - seconds) * 4));
+  const cleanBonus = hits === 0 ? 200 + streak * 50 : 0;
+  if (hits === 0) streak++;
+  const gained = 300 + timeBonus + cleanBonus;
+  score += gained;
+  spawnParticles();
+  [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => beep(f, 0.22), i * 120));
+  showOverlay("🏆 Level " + level + " escaped!",
+    "Time " + fmtTime(elapsedMs()) + " · " + steps + " steps · gems " + gemsTaken + "/" + gemsTotal +
+    "<br>Escape 300 + time bonus " + timeBonus + (cleanBonus ? " + clean-run bonus " + cleanBonus : "") +
+    " = <b>+" + gained + "</b> points." +
+    (hits === 0 ? "<br>Untouched! Clean streak is now " + streak + "." : ""),
+    "Next level ▶");
+  el.overlayBtn.onclick = () => { level++; seedLabel = ""; generateMaze("level-" + level + "-" + Date.now()); toast("Level " + level + " — the labyrinth grows…"); };
+  updateHud();
+}
+function spawnParticles() {
+  const cs = board.width / cols;
+  const cx = (exitCell.x + 0.5) * cs, cy = (exitCell.y + 0.5) * (board.height / rows);
+  for (let i = 0; i < 90; i++) {
+    const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 4;
+    particles.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 60 + Math.random() * 40,
+      color: ["#5ff2d6", "#ffd75e", "#ff7ad9", "#9be7ff"][i % 4] });
+  }
+  requestAnimationFrame(animateParticles);
+}
+function animateParticles() {
+  draw();
+  particles = particles.filter(p => p.life > 0);
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.06; p.life--;
+    ctx.globalAlpha = Math.min(1, p.life / 40);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (particles.length) requestAnimationFrame(animateParticles);
+}
+
+function draw() {
+  const W = board.width, H = board.height, cw = W / cols, ch = H / rows;
+  ctx.fillStyle = "#03201d"; ctx.fillRect(0, 0, W, H);
+  for (const c of cells) {
+    if (explored.has(key(c.x, c.y))) {
+      ctx.fillStyle = "rgba(45, 200, 180, 0.10)";
+      ctx.fillRect(c.x * cw, c.y * ch, cw, ch);
+    }
+  }
+  if (hintPath.length && performance.now() < hintUntil) {
+    ctx.strokeStyle = "rgba(255, 215, 94, 0.9)"; ctx.lineWidth = Math.max(3, cw * 0.18);
+    ctx.lineJoin = "round"; ctx.beginPath();
+    hintPath.forEach((p, i) => {
+      const px = (p.x + 0.5) * cw, py = (p.y + 0.5) * ch;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+  }
+  // Gems
+  for (const k of gems) {
+    const [gx, gy] = k.split(",").map(Number);
+    if (!explored.has(k)) continue;
+    const cx = (gx + 0.5) * cw, cy = (gy + 0.5) * ch, r = cw * 0.22;
+    ctx.fillStyle = "#ffd75e"; ctx.shadowColor = "#ffd75e"; ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.75, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r * 0.75, cy);
+    ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+  }
+  // Exit portal
+  const ex = (exitCell.x + 0.5) * cw, ey = (exitCell.y + 0.5) * ch;
+  const pulse = 0.30 + 0.05 * Math.sin(performance.now() / 220);
+  ctx.strokeStyle = "#ffd75e"; ctx.lineWidth = 3; ctx.shadowColor = "#ffd75e"; ctx.shadowBlur = 16;
+  ctx.beginPath(); ctx.arc(ex, ey, cw * pulse, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(ex, ey, cw * pulse * 0.55, 0, Math.PI * 2); ctx.stroke();
+  ctx.shadowBlur = 0;
+  // Walls
+  ctx.strokeStyle = "#2ee6c8"; ctx.lineWidth = Math.max(2, cw * 0.09);
+  ctx.shadowColor = "rgba(45,230,200,0.8)"; ctx.shadowBlur = 6; ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const c of cells) {
+    const x0 = c.x * cw, y0 = c.y * ch, x1 = x0 + cw, y1 = y0 + ch;
+    if (c.walls.n) { ctx.moveTo(x0, y0); ctx.lineTo(x1, y0); }
+    if (c.walls.w) { ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); }
+    if (c.y === rows - 1 && c.walls.s) { ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); }
+    if (c.x === cols - 1 && c.walls.e) { ctx.moveTo(x1, y0); ctx.lineTo(x1, y1); }
+  }
+  ctx.stroke(); ctx.shadowBlur = 0;
+  // Sentinels
+  for (const s of sentinels) {
+    const cx = (s.x + 0.5) * cw, cy = (s.y + 0.5) * ch, r = cw * 0.30;
+    ctx.fillStyle = "#ff5470"; ctx.shadowColor = "#ff5470"; ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy + r * 0.8); ctx.lineTo(cx - r, cy + r * 0.8);
+    ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
+    ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy + r * 0.12, r * 0.26, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#7a0c22"; ctx.beginPath(); ctx.arc(cx, cy + r * 0.12, r * 0.12, 0, Math.PI * 2); ctx.fill();
+  }
+  // Player orb
+  const px = (player.x + 0.5) * cw, py = (player.y + 0.5) * ch;
+  const grad = ctx.createRadialGradient(px, py, 1, px, py, cw * 0.34);
+  grad.addColorStop(0, "#ffffff"); grad.addColorStop(0.45, "#7df7df"); grad.addColorStop(1, "rgba(20,160,140,0.15)");
+  ctx.fillStyle = grad; ctx.shadowColor = "#5ff2d6"; ctx.shadowBlur = 18;
+  ctx.beginPath(); ctx.arc(px, py, cw * 0.30, 0, Math.PI * 2); ctx.fill(); ctx.shadowBlur = 0;
+  drawMinimap();
+}
+function drawMinimap() {
+  const W = mini.width, H = mini.height, cw = W / cols, ch = H / rows;
+  mctx.fillStyle = "#021917"; mctx.fillRect(0, 0, W, H);
+  for (const c of cells) {
+    if (!explored.has(key(c.x, c.y))) continue;
+    mctx.fillStyle = "rgba(95,242,214,0.28)";
+    mctx.fillRect(c.x * cw, c.y * ch, cw, ch);
+    mctx.strokeStyle = "rgba(95,242,214,0.85)"; mctx.lineWidth = 1;
+    mctx.beginPath();
+    const x0 = c.x * cw, y0 = c.y * ch, x1 = x0 + cw, y1 = y0 + ch;
+    if (c.walls.n) { mctx.moveTo(x0, y0); mctx.lineTo(x1, y0); }
+    if (c.walls.w) { mctx.moveTo(x0, y0); mctx.lineTo(x0, y1); }
+    if (c.walls.s) { mctx.moveTo(x0, y1); mctx.lineTo(x1, y1); }
+    if (c.walls.e) { mctx.moveTo(x1, y0); mctx.lineTo(x1, y1); }
+    mctx.stroke();
+  }
+  if (explored.has(key(exitCell.x, exitCell.y))) {
+    mctx.fillStyle = "#ffd75e";
+    mctx.beginPath(); mctx.arc((exitCell.x + 0.5) * cw, (exitCell.y + 0.5) * ch, Math.max(2.5, cw * 0.3), 0, Math.PI * 2); mctx.fill();
+  }
+  mctx.fillStyle = "#ffffff";
+  mctx.beginPath(); mctx.arc((player.x + 0.5) * cw, (player.y + 0.5) * ch, Math.max(2.5, cw * 0.32), 0, Math.PI * 2); mctx.fill();
+}
+
+function showOverlay(title, html, btnText) {
+  el.overlayTitle.textContent = title;
+  el.overlayText.innerHTML = html;
+  el.overlayBtn.textContent = btnText;
+  el.overlay.classList.add("show");
+}
+function hideOverlay() { el.overlay.classList.remove("show"); }
+function setPaused(on) {
+  if (finished) return;
+  if (on && !paused) {
+    paused = true; pauseBegan = performance.now();
+    showOverlay("⏸ Paused", "The clock is stopped. Take a breath — the sentinels wait too.", "Resume");
+    el.overlayBtn.onclick = () => setPaused(false);
+    el.btnPause.textContent = "▶ Resume";
+  } else if (!on && paused) {
+    paused = false; pausedMs += performance.now() - pauseBegan;
+    hideOverlay(); el.btnPause.textContent = "⏸ Pause";
+  }
+  draw();
+}
+function buyHint() {
+  if (paused || finished) return;
+  if (score < HINT_COST) { toast("Not enough points for a hint yet — collect a gem first."); beep(160, 0.12, "square"); return; }
+  score -= HINT_COST;
+  hintPath = findPath(player, exitCell);
+  hintUntil = performance.now() + 1600;
+  toast("💡 The golden thread shows the way… briefly. −" + HINT_COST);
+  beep(1046, 0.15);
+  updateHud(); draw();
+  setTimeout(draw, 1650);
+}
+function startWalkTo(tx, ty) {
+  if (paused || finished || !inBounds(tx, ty)) return;
+  const path = findPath(player, { x: tx, y: ty });
+  if (path.length < 2) return;
+  walkQueue = path.slice(1);
+  if (walkTimer) return;
+  walkTimer = setInterval(() => {
+    if (!walkQueue.length || paused || finished) { clearInterval(walkTimer); walkTimer = null; return; }
+    const next = walkQueue.shift();
+    if (!tryMove(next.x - player.x, next.y - player.y)) walkQueue = [];
+  }, 95);
+}
+function newRun(seedText, label) {
+  seedLabel = label || "";
+  generateMaze(seedText);
+  toast(label ? "📅 " + label + " — same maze for everyone today." : "A fresh labyrinth rises… find the golden portal!");
+}
+
+document.addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  const moves = { arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
+                  arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0] };
+  if (moves[k]) { e.preventDefault(); walkQueue = []; tryMove(moves[k][0], moves[k][1]); }
+  else if (k === "p" || k === " ") { e.preventDefault(); setPaused(!paused); }
+  else if (k === "h") buyHint();
+  else if (k === "r") el.btnRestart.click();
+});
+board.addEventListener("click", e => {
+  const rect = board.getBoundingClientRect();
+  const tx = Math.floor((e.clientX - rect.left) / rect.width * cols);
+  const ty = Math.floor((e.clientY - rect.top) / rect.height * rows);
+  startWalkTo(tx, ty);
+});
+let touchStart = null;
+board.addEventListener("touchstart", e => {
+  touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+board.addEventListener("touchend", e => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.x;
+  const dy = e.changedTouches[0].clientY - touchStart.y;
+  touchStart = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+  if (Math.abs(dx) > Math.abs(dy)) tryMove(dx > 0 ? 1 : -1, 0);
+  else tryMove(0, dy > 0 ? 1 : -1);
+}, { passive: true });
+
+el.padUp.onclick = () => tryMove(0, -1);
+el.padDown.onclick = () => tryMove(0, 1);
+el.padLeft.onclick = () => tryMove(-1, 0);
+el.padRight.onclick = () => tryMove(1, 0);
+el.btnNew.onclick = () => { level = 1; score = 0; streak = 0; newRun("run-" + Date.now()); };
+el.btnDaily.onclick = () => {
+  const today = new Date().toISOString().slice(0, 10);
+  level = 1; score = 0; streak = 0;
+  newRun("daily-" + today, "Daily maze " + today);
+};
+el.btnHint.onclick = buyHint;
+el.btnPause.onclick = () => setPaused(!paused);
+el.btnRestart.onclick = () => {
+  score = Math.max(0, score - gemsTaken * GEM_POINTS);
+  generateMaze(seedLabel ? "daily-" + new Date().toISOString().slice(0, 10) : "level-" + level + "-" + Date.now());
+  toast("Level restarted. Timer and steps reset.");
+};
+el.btnSound.onclick = () => {
+  muted = !muted;
+  el.btnSound.textContent = muted ? "🔇 Sound off" : "🔊 Sound on";
+  if (!muted) beep(660, 0.1);
+};
+
+setInterval(() => { el.statTime.textContent = fmtTime(elapsedMs()); }, 100);
+setInterval(moveSentinels, 750);
+setInterval(() => { if (!finished && !paused) draw(); }, 400);
+newRun("opening-" + Date.now());
+</script>
+</body>
+</html>
